@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Linq.Expressions;
 using System.Reflection;
 using BenchmarkDotNet.Attributes;
@@ -34,6 +35,10 @@ public class DynamicGetterBenchmark
                     var body  = Expression.Convert(Expression.Property(param, p), typeof(object));
                     return Expression.Lambda<Func<Product, object?>>(body, param).Compile();
                 });
+
+    // 同上，但改用 FrozenDictionary：建立後不可變，內部依 key 分佈做靜態雜湊，查找更快
+    private static readonly FrozenDictionary<string, Func<Product, object?>> _frozenGetters =
+        _compiledGetters.ToFrozenDictionary();
 
     [Params("Price")]
     public string FieldName { get; set; } = "Price";
@@ -102,6 +107,18 @@ public class DynamicGetterBenchmark
     public object? CompiledDelegate()
     {
         return _compiledGetters.TryGetValue(FieldName, out var getter)
+            ? getter(_product)
+            : null;
+    }
+
+    /// <summary>
+    /// 同 CompiledDelegate，但 dictionary 改用 FrozenDictionary，
+    /// 測試不可變靜態雜湊對查找速度是否有改善
+    /// </summary>
+    [Benchmark]
+    public object? CompiledDelegateFrozen()
+    {
+        return _frozenGetters.TryGetValue(FieldName, out var getter)
             ? getter(_product)
             : null;
     }
